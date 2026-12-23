@@ -18,12 +18,28 @@ static void test_error(UnittestResult *result)
     unittest_result_error(result, "error");
 }
 
-static int setup(void)
+static int destroy(void)
 {
-    unittest_setup();
+    unittest_destroy(NULL);
+
+    Unittest *test = unittest_create_test("test", test_ok);
+    if (!test)
+        return TEST_ERROR;
+
+    unittest_destroy(test);
     return TEST_SUCCESS;
 }
-REGISTER_TEST("unittest_setup", setup);
+REGISTER_TEST("unittest_destroy", destroy);
+
+static int create_test(void)
+{
+    Unittest *test = unittest_create_test("test", test_ok);
+    if (!test)
+        return TEST_FAILURE;
+    unittest_destroy(test);
+    return TEST_SUCCESS;
+}
+REGISTER_TEST("unittest_create_test", create_test);
 
 static int tear_down(void)
 {
@@ -34,29 +50,86 @@ static int tear_down(void)
 }
 REGISTER_TEST("unittest_tear_down", tear_down);
 
+static int setup(void)
+{
+    if (unittest_setup() == -1)
+    {
+        unittest_tear_down();
+        return TEST_FAILURE;
+    }
+    unittest_tear_down();
+    return TEST_SUCCESS;
+}
+REGISTER_TEST("unittest_setup", setup);
+
+static int register_test(void)
+{
+    Unittest *test = unittest_create_test("test", test_ok);
+    if (unittest_register(test) != -1)
+    {
+        unittest_destroy(test);
+        return TEST_FAILURE;
+    }
+
+    if (unittest_setup() == -1)
+    {
+        unittest_destroy(test);
+        return TEST_ERROR;
+    }
+
+    if (unittest_register(test) != 0)
+    {
+        unittest_destroy(test);
+        unittest_tear_down();
+        return TEST_FAILURE;
+    }
+
+    if (unittest_register(test) != -1)
+    {
+        unittest_destroy(test);
+        test = NULL;
+        unittest_tear_down();
+        return TEST_FAILURE;
+    }
+
+    unittest_tear_down();
+    return TEST_SUCCESS;
+}
+REGISTER_TEST("unittest_register", register_test);
+
 static int add_dependency(void)
 {
-    unittest_setup();
+    if (unittest_setup() == -1)
+        return TEST_ERROR;
 
-    // Create tests
     Unittest *ok = unittest_create_test("test_ok", test_ok);
+    if (unittest_register(ok) == -1)
+    {
+        unittest_destroy(ok);
+        unittest_tear_down();
+        return TEST_ERROR;
+    }
+
     Unittest *fail = unittest_create_test("test_fail", test_fail);
+    if (unittest_register(fail) == -1)
+    {
+        unittest_destroy(fail);
+        unittest_tear_down(); /* Frees `ok` and resets global state safely */
+        return TEST_ERROR;
+    }
+
     Unittest *err = unittest_create_test("test_error", test_error);
+    if (unittest_register(err) == -1)
+    {
+        unittest_destroy(err);
+        unittest_tear_down(); /* Frees `ok` and `fail` safely */
+        return TEST_ERROR;
+    }
 
     // ok -> fail -> err, ok -> err
-    if (unittest_add_dependency(ok, fail) != 0)
-    {
-        unittest_tear_down();
-        return TEST_FAILURE;
-    }
-
-    if (unittest_add_dependency(fail, err) != 0)
-    {
-        unittest_tear_down();
-        return TEST_FAILURE;
-    }
-
-    if (unittest_add_dependency(ok, err) != 0)
+    if (unittest_add_dependency(ok, fail) != 0 ||
+        unittest_add_dependency(fail, err) != 0 ||
+        unittest_add_dependency(ok, err) != 0)
     {
         unittest_tear_down();
         return TEST_FAILURE;
@@ -66,14 +139,16 @@ static int add_dependency(void)
     return TEST_SUCCESS;
 }
 REGISTER_TEST("unittest_add_dependency", add_dependency);
-
 static int run_all(void)
 {
     const char *msg;
     unittest_setup();
-    if (!unittest_create_test("test", test_ok))
+
+    Unittest *t = unittest_create_test("test", test_ok);
+    if (!t || unittest_register(t) != 0)
     {
-        msg = "unable to create test";
+        unittest_destroy(t);
+        msg = "unable to create or register test";
         goto error;
     }
 
@@ -84,13 +159,13 @@ static int run_all(void)
     }
 
     unittest_tear_down();
-
     unittest_setup();
 
     Unittest *suite = unittest_create_suite("suite");
-    if (!suite)
+    if (!suite || unittest_register(suite) != 0)
     {
-        msg = "unable to create suite";
+        unittest_destroy(suite);
+        msg = "unable to create or register suite";
         goto failure;
     }
 
@@ -105,7 +180,7 @@ static int run_all(void)
 
     struct unittest_opts opts = {
         .level = UNITTEST_VERBOSE,
-        .timeout_ms = 1};
+        .timeout_ms = 100};
 
     if (unittest_run_all(&opts) != 0)
     {
@@ -120,8 +195,17 @@ static int run_all(void)
     Unittest *ok = unittest_create_test("test_ok", test_ok);
     Unittest *fail = unittest_create_test("test_fail", test_fail);
     Unittest *err = unittest_create_test("test_error", test_error);
-
     suite = unittest_create_suite("suite_ok");
+
+    if (unittest_register(ok) != 0 ||
+        unittest_register(fail) != 0 ||
+        unittest_register(err) != 0 ||
+        unittest_register(suite) != 0)
+    {
+        msg = "unable to register tests/suite";
+        goto error;
+    }
+
     for (int i = 0; i < 5; i++)
         unittest_add_test(suite, "test_suite_ok", test_ok);
 

@@ -164,7 +164,12 @@ const char *unittest_get_name(const Unittest *ut);
 int unittest_register(Unittest *ut);
 
 /**
- * @brief Adds a directed dependency so @p from runs before @p to.
+ * @brief Adds a directed dependency so @p from depends on @p to (@p to runs before @p from).
+ *
+ * If @p to fails or errors, @p from is tainted and skipped during `unittest_run_all()`.
+ *
+ * @param from Dependent test or suite that runs after @p to.
+ * @param to   Prerequisite test or suite that must run and pass before @p from.
  * @return `0` on success, `-1` if uninitialized, unregistered, or if a cycle is detected.
  * @pre Both @p from and @p to must be registered via `unittest_register()`.
  */
@@ -193,9 +198,11 @@ UnittestResult *unittest_run(Unittest *ut, const struct unittest_opts *opts);
 /**
  * @brief Runs all registered tests.
  * @param opts Execution options, or `NULL` for defaults.
- * @return Highest-priority `UNITTEST_*` status code, or `-1` on failure.
+ * @return Highest-priority `UNITTEST_*` status code, or `-1` if uninitialized
+ *         or on framework failure.
+ * @pre `unittest_setup()` must have been called.
  */
-int unittest_run_all(struct unittest_opts *opts);
+int unittest_run_all(const struct unittest_opts *opts);
 
 /** @} */
 

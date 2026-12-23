@@ -9,40 +9,18 @@ struct table_entry
 
 #define TABLE_ENTRY_EMPTY ((struct table_entry){0})
 
-/**
- * @brief Validates raw input arguments against core table invariants.
- *
- * This function enforces the library-wide design constraint that a valid table
- * record must possess a non-zero identifier and a non-NULL payload pointer.
- * It is typically used for inbound validation prior to memory insertion.
- *
- * @note Implemented as a high-speed inline check to completely eliminate
- *       function call stack frame overhead during rapid input parsing.
- *
- * @param[in] id     The unique identifier key to verify (must be != 0).
- * @param[in] value  The data payload pointer to verify (must be != NULL).
- * @return int       Non-zero (true) if both constraints are satisfied;
- *                   0 (false) if either constraint is violated.
+/*
+ * Validates raw id and value arguments against core table invariants
+ * (id > 0 and value != NULL). Returns 1 if valid, 0 otherwise.
  */
 static inline int table_entry_check(int id, const void *value)
 {
     return id > 0 && value != NULL;
 }
 
-/**
- * @brief Validates a populated table entry structure layout.
- *
- * Evaluates a structural record block to ensure it represents a live, healthy
- * database entity. This serves as the outbound safety shield, instantly
- * detecting uninitialized, corrupted, or empty states.
- *
- * @note Designed specifically to intercept the global `(struct table_entry){0}`
- *       empty sentinel value returned by lookup engines when a search fails.
- *
- * @param[in] entry  Pointer to the table entry structure to verify.
- * @return int       Non-zero (true) if the structure pointer is valid and its
- *                   internal fields satisfy all live-data constraints;
- *                   0 (false) if the entry is NULL or represents an empty sentinel.
+/*
+ * Validates a populated table_entry structure (non-NULL pointer, id > 0, and
+ * value != NULL). Returns 1 if valid, 0 otherwise.
  */
 static inline int table_entry_ok(const struct table_entry *entry)
 {
@@ -52,7 +30,7 @@ static inline int table_entry_ok(const struct table_entry *entry)
 typedef struct Table Table;
 
 /*
- * Create a new table and returns it.
+ * Creates a new table and returns it.
  */
 Table *table_create(void);
 
@@ -62,35 +40,35 @@ Table *table_create(void);
 void table_destroy(Table *table);
 
 /*
- * Inserts the result into the table with id and returns 0, on success and
- * -1, on failure
+ * Inserts the entry into the table with id. Returns 0 on success, and -1 on
+ * failure.
  */
 int table_insert(Table *table, int id, void *entry);
 
 /*
- * Deletes the result by its id.
+ * Deletes the entry by its id.
  */
 void table_delete(Table *table, int id);
 
 /*
- * Looks up the entry by its id and returns, if there is a result with
- * given id. Otherwise, returns (struct table_entry){0}.
+ * Looks up the entry by its id and returns it if found. Otherwise, returns
+ * TABLE_ENTRY_EMPTY.
  */
 struct table_entry table_lookup(Table *table, int id);
 
 /*
- * Gets the table value and returns it.
+ * Gets the table value associated with id and returns it, or NULL if not found.
  */
 void *table_get(Table *table, int id);
 
 /*
- * Start table iterator.
+ * Starts the table iterator.
  */
 void table_init_iter(Table *table);
 
 /*
- * Gets the next iterator entry and returns it. Otherwise, returns NULL
- * indicating there is no more entries to return.
+ * Gets the next iterator entry and returns it. Returns TABLE_ENTRY_EMPTY when
+ * there are no more entries.
  */
 struct table_entry table_next_iter(Table *table);
 

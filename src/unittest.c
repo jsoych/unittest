@@ -105,6 +105,7 @@ static void delete_tests(Graph *graph)
 	while (curr.value)
 	{
 		Unittest *ut = (Unittest *)curr.value;
+		ut->metadata.id = -1;
 		unittest_destroy(ut);
 		curr = graph_read_scan(graph);
 	}
@@ -280,6 +281,12 @@ void unittest_destroy(Unittest *ut)
 {
 	if (!ut)
 		return;
+
+	if (ut->metadata.id != -1)
+	{
+		PRINT_WARNING("Trying to destroy a registered test");
+		return;
+	}
 	switch (ut->kind)
 	{
 	case UNITTEST_TEST:
@@ -296,7 +303,7 @@ int unittest_register(Unittest *ut)
 {
 	if (!schedule)
 	{
-		PRINT_WARNING("unable to register test, please setup framework");
+		PRINT_WARNING("unable to register test, setup framework first");
 		return -1;
 	}
 	if (!ut || ut->metadata.id != -1)
@@ -440,8 +447,14 @@ static int run(void *arg, void *opts)
 	return -1;
 }
 
-int unittest_run_all(struct unittest_opts *opts)
+int unittest_run_all(const struct unittest_opts *opts)
 {
+	if (!runner || !schedule)
+	{
+		PRINT_WARNING("unable to run tests, please setup framework");
+		return -1;
+	}
+
 	struct unittest_opts run_opts =
 		(opts) ? *opts : unittest_opts_default();
 
