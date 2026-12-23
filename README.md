@@ -1,4 +1,4 @@
-[![License: MIT](https://shields.io)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 # Unittest C Framework
 
