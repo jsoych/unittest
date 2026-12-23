@@ -1,5 +1,6 @@
 LIB_NAME := libunittest.a
 TEST_NAME := test
+DOCS_NAME := unittest_manual.pdf
 
 # Paths
 PREFIX := /usr/local
@@ -12,6 +13,7 @@ CC := gcc
 CFLAGS := -Wall -Wextra -Wpedantic
 AR := ar
 ARFLAGS := rcs
+DOXYGEN := doxygen
 
 # File Discovery
 SRCS := $(shell find $(SRC_DIR) -name '*.c')
@@ -22,7 +24,7 @@ TESTS_OBJS := $(patsubst $(TESTS_DIR)/%.c,$(BUILD_DIR)/tests/%.o,$(TESTS_SRCS))
 
 # --- Rules ---
 
-.PHONY: all test clean install uninstall
+.PHONY: all test clean install uninstall docs
 
 all: $(BUILD_DIR)/$(LIB_NAME) $(BUILD_DIR)/$(TEST_NAME)
 
@@ -33,7 +35,7 @@ $(BUILD_DIR)/$(LIB_NAME): $(OBJS)
 
 $(BUILD_DIR)/src/%.o: $(SRC_DIR)/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Iinclude -c $< -o $@
+	$(CC) $(CFLAGS) -I$(SRC_DIR) -c $< -o $@
 
 $(BUILD_DIR)/$(TEST_NAME): $(TESTS_OBJS) $(BUILD_DIR)/$(LIB_NAME)
 	@mkdir -p $(dir $@)
@@ -66,3 +68,11 @@ uninstall:
 	rm -f $(PREFIX)/include/unittest/unittest.h
 	rm -f $(PREFIX)/lib/$(LIB_NAME)
 	rmdir $(PREFIX)/include/unittest 2> /dev/null || true
+
+docs: Doxyfile
+	@echo "Making Doxygen reference manual"
+	rm -rf $(BUILD_DIR)/latex
+	$(DOXYGEN) $<
+	sed -i.bak '/{Data Structure Index}/,/{files}/d' $(BUILD_DIR)/latex/refman.tex
+	$(MAKE) -C $(BUILD_DIR)/latex
+	cp $(BUILD_DIR)/latex/refman.pdf $(BUILD_DIR)/$(DOCS_NAME)

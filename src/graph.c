@@ -57,7 +57,6 @@ struct graph_scanner
 
 struct Graph
 {
-    int size;
     Table *node;
     struct graph_scanner scanner;
 };
@@ -213,7 +212,6 @@ Graph *graph_create(void)
         PRINT_SYSERR("malloc", ENOMEM);
         return NULL;
     }
-    graph->size = 0;
     graph->node = table_create();
     if (!graph->node)
     {
@@ -264,7 +262,6 @@ static int graph_add_node(Graph *graph, int id, void *value)
         return -1;
     }
 
-    graph->size++;
     return 0;
 }
 

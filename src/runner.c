@@ -38,7 +38,7 @@ void runner_destroy(Runner *runner)
 int runner_execute(Runner *runner, Graph *schedule,
                    int (*job)(void *, void *), void *opts)
 {
-    if (!schedule || !job)
+    if (!runner || !schedule || !job)
         return -1;
 
     if (graph_start_topological_scan(schedule) != 0)

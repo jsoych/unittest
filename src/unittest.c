@@ -16,7 +16,7 @@
 /* Types & Enums                                                              */
 /* -------------------------------------------------------------------------- */
 
-/* Unittest kinds */
+/* Tags for Unittest and UnittestResult unions. */
 enum
 {
 	UNITTEST_TEST = 0,
@@ -27,12 +27,14 @@ enum
 /* Data Structures                                                            */
 /* -------------------------------------------------------------------------- */
 
+/* Scheduling and execution metadata tracked per Unittest. */
 struct unittest_metadata
 {
-	int id;
-	int status;
+	int id;		/* Positive vtx id used in schedule (-1 if unregistered). */
+	int status; /* Most recent execution status (-1 before run). */
 };
 
+/* Tagged union wrapping either a Test or a Suite. */
 struct Unittest
 {
 	union
@@ -45,6 +47,7 @@ struct Unittest
 	struct unittest_metadata metadata;
 };
 
+/* Tagged union wrapping either a struct test_result or a struct suite_result. */
 struct UnittestResult
 {
 	union
@@ -59,47 +62,55 @@ struct UnittestResult
 /* Globals                                                                    */
 /* -------------------------------------------------------------------------- */
 
-static int counter = 0;
-static Runner *runner;
-static Table *results;
-static Graph *schedule;
+static int counter = 0; /* Monotonic ID generator (1-based after setup). */
+static Runner *runner;	/* Global execution engine instance. */
+static Table *results;	/* Maps Unittest ID -> owned UnittestResult *. */
+static Graph *schedule; /* Dependency DAG owning all registered tests */
 
 /* -------------------------------------------------------------------------- */
 /* Internal Helpers                                                           */
 /* -------------------------------------------------------------------------- */
 
-/* Initializes the metadata. */
+/* Resets unittest_metadata fields to uninitialized sentinel values (-1). */
 static void metadata_init(struct unittest_metadata *data)
 {
 	data->id = -1;
 	data->status = -1;
 }
 
-/* Checks the kind. */
+/* Returns non-zero if kind is UNITTEST_TEST or UNITTEST_SUITE. */
 static int check_kind(int kind)
 {
 	return (kind == UNITTEST_TEST || kind == UNITTEST_SUITE);
 }
 
-/* Returns the global id counter, then increments by 1. */
+/* Returns the current global vertex ID and increments the counter. */
 static int increment_counter(void)
 {
 	return counter++;
 }
 
-/* Deletes all the graph vertices. */
+/* Decrements the global vertex ID counter by 1, clamping at 1. */
+static void decrement_counter(void)
+{
+	if (counter > 1)
+		counter--;
+}
+
+/* Destroys all Unittest instances stored as vertex payloads in graph. */
 static void delete_tests(Graph *graph)
 {
 	graph_start_scan(graph);
 	struct graph_vtx curr = graph_read_scan(graph);
 	while (curr.value)
 	{
-		unittest_destroy(curr.value);
+		Unittest *ut = (Unittest *)curr.value;
+		unittest_destroy(ut);
 		curr = graph_read_scan(graph);
 	}
 }
 
-/* Deletes all the table result entries. */
+/* Destroys all UnittestResult entries stored in table. */
 static void delete_results(Table *table)
 {
 	table_init_iter(table);
@@ -111,7 +122,11 @@ static void delete_results(Table *table)
 	}
 }
 
-/* Creates a Unittest. */
+/*
+ * Allocates and initializes a tagged Unittest wrapper. Takes ownership of arg on
+ * success; if allocation fails, the caller must destroy arg. Returns NULL on
+ * invalid kind or allocation failure.
+ */
 static Unittest *unittest_create(int kind, void *arg)
 {
 	if (!check_kind(kind))
@@ -141,7 +156,10 @@ static Unittest *unittest_create(int kind, void *arg)
 	return ut;
 }
 
-/* Creates a UnittestResult. */
+/*
+ * Allocates a tagged UnittestResult container for kind (UNITTEST_TEST or
+ * UNITTEST_SUITE). Returns NULL on invalid kind or allocation failure.
+ */
 static UnittestResult *unittest_result_create(int kind)
 {
 	if (!check_kind(kind))
@@ -219,90 +237,6 @@ void unittest_tear_down(void)
 	counter = 1;
 }
 
-struct unittest_opts unittest_opts_default(void)
-{
-	return (struct unittest_opts){
-		.timeout_ms = -1,
-		.level = UNITTEST_DEFAULT,
-	};
-}
-
-void unittest_result_destroy(UnittestResult *result)
-{
-	if (!result)
-		return;
-	switch (result->kind)
-	{
-	case UNITTEST_TEST:
-		test_result_free(&result->as.test);
-		break;
-	case UNITTEST_SUITE:
-		suite_result_free(&result->as.suite);
-		break;
-	}
-	free(result);
-}
-
-void unittest_result_ok(UnittestResult *result)
-{
-	if (!result)
-		return;
-	result->as.test.status = UNITTEST_OK;
-}
-
-static char *vformat(const char *fmt, va_list ap)
-{
-	if (!fmt)
-		return NULL;
-	va_list ap_copy;
-	va_copy(ap_copy, ap);
-	int len = vsnprintf(NULL, 0, fmt, ap_copy);
-	va_end(ap_copy);
-	if (len < 0)
-		return NULL;
-	char *buf = malloc((len + 1) * sizeof(char));
-	if (!buf)
-		return NULL;
-	vsnprintf(buf, len + 1, fmt, ap);
-	return buf;
-}
-
-void unittest_result_fail(UnittestResult *result, const char *fmt, ...)
-{
-	if (!result)
-		return;
-	result->as.test.status = UNITTEST_FAIL;
-	if (result->as.test.msg)
-	{
-		free(result->as.test.msg);
-		result->as.test.msg = NULL;
-	}
-	if (!fmt)
-		return;
-	va_list ap;
-	va_start(ap, fmt);
-	result->as.test.msg = vformat(fmt, ap);
-	va_end(ap);
-}
-
-void unittest_result_error(UnittestResult *result, const char *fmt, ...)
-{
-	if (!result)
-		return;
-	result->as.test.status = UNITTEST_ERROR;
-	if (result->as.test.msg)
-	{
-		free(result->as.test.msg);
-		result->as.test.msg = NULL;
-	}
-	if (!fmt)
-		return;
-	va_list ap;
-	va_start(ap, fmt);
-	result->as.test.msg = vformat(fmt, ap);
-	va_end(ap);
-}
-
 Unittest *unittest_create_test(const char *name, unittest_fn fn)
 {
 	Test *test = test_create(name, fn);
@@ -318,17 +252,6 @@ Unittest *unittest_create_test(const char *name, unittest_fn fn)
 		PRINT_ERROR("failed to create Unittest");
 		test_destroy(test);
 		return NULL;
-	}
-
-	if (schedule)
-	{
-		ut->metadata.id = increment_counter();
-		if (graph_add_vtx(schedule, ut->metadata.id, ut) != 0)
-		{
-			PRINT_ERROR("unable to add test to schedule");
-			unittest_destroy(ut);
-			return NULL;
-		}
 	}
 	return ut;
 }
@@ -350,17 +273,6 @@ Unittest *unittest_create_suite(const char *name)
 		suite_destroy(suite);
 		return NULL;
 	}
-
-	if (schedule)
-	{
-		ut->metadata.id = increment_counter();
-		if (graph_add_vtx(schedule, ut->metadata.id, ut) != 0)
-		{
-			PRINT_ERROR("unable to add test to schedule");
-			unittest_destroy(ut);
-			return NULL;
-		}
-	}
 	return ut;
 }
 
@@ -380,6 +292,31 @@ void unittest_destroy(Unittest *ut)
 	free(ut);
 }
 
+int unittest_register(Unittest *ut)
+{
+	if (!schedule)
+	{
+		PRINT_WARNING("unable to register test, please setup framework");
+		return -1;
+	}
+	if (!ut || ut->metadata.id != -1)
+	{
+		PRINT_ERROR("invalid or already registered unittest");
+		return -1;
+	}
+
+	int id = increment_counter();
+	if (graph_add_vtx(schedule, id, ut) != 0)
+	{
+		PRINT_ERROR("unable to add test to schedule");
+		decrement_counter();
+		return -1;
+	}
+
+	ut->metadata.id = id;
+	return 0;
+}
+
 const char *unittest_get_name(const Unittest *ut)
 {
 	if (!ut)
@@ -392,6 +329,13 @@ const char *unittest_get_name(const Unittest *ut)
 		return suite_get_name(ut->as.suite);
 	}
 	return "";
+}
+
+const UnittestResult *unittest_get_result(const Unittest *ut)
+{
+	if (!ut)
+		return NULL;
+	return (const UnittestResult *)table_get(results, ut->metadata.id);
 }
 
 int unittest_add_test(Unittest *suite, const char *name, unittest_fn fn)
@@ -527,6 +471,67 @@ void unittest_print_result(const Unittest *ut,
 	}
 }
 
+/* Allocates and populates a formatted string from a va_list. */
+static char *vformat(const char *fmt, va_list ap)
+{
+	if (!fmt)
+		return NULL;
+	va_list ap_copy;
+	va_copy(ap_copy, ap);
+	int len = vsnprintf(NULL, 0, fmt, ap_copy);
+	va_end(ap_copy);
+	if (len < 0)
+		return NULL;
+	char *str = malloc((len + 1) * sizeof(char));
+	if (!str)
+		return NULL;
+	vsnprintf(str, len + 1, fmt, ap);
+	return str;
+}
+
+void unittest_result_ok(UnittestResult *result)
+{
+	if (!result)
+		return;
+	result->as.test.status = UNITTEST_OK;
+}
+
+void unittest_result_fail(UnittestResult *result, const char *fmt, ...)
+{
+	if (!result)
+		return;
+	result->as.test.status = UNITTEST_FAIL;
+	if (result->as.test.msg)
+	{
+		free(result->as.test.msg);
+		result->as.test.msg = NULL;
+	}
+	if (!fmt)
+		return;
+	va_list ap;
+	va_start(ap, fmt);
+	result->as.test.msg = vformat(fmt, ap);
+	va_end(ap);
+}
+
+void unittest_result_error(UnittestResult *result, const char *fmt, ...)
+{
+	if (!result)
+		return;
+	result->as.test.status = UNITTEST_ERROR;
+	if (result->as.test.msg)
+	{
+		free(result->as.test.msg);
+		result->as.test.msg = NULL;
+	}
+	if (!fmt)
+		return;
+	va_list ap;
+	va_start(ap, fmt);
+	result->as.test.msg = vformat(fmt, ap);
+	va_end(ap);
+}
+
 void unittest_print_all(int level)
 {
 	graph_start_scan(schedule);
@@ -540,6 +545,22 @@ void unittest_print_all(int level)
 
 		test = graph_read_scan(schedule);
 	}
+}
+
+void unittest_result_destroy(UnittestResult *result)
+{
+	if (!result)
+		return;
+	switch (result->kind)
+	{
+	case UNITTEST_TEST:
+		test_result_free(&result->as.test);
+		break;
+	case UNITTEST_SUITE:
+		suite_result_free(&result->as.suite);
+		break;
+	}
+	free(result);
 }
 
 #undef CAPACITY

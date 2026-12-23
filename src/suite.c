@@ -58,7 +58,6 @@ int suite_result_status(const struct suite_result *result)
 		return UNITTEST_FAIL;
 	else
 		return UNITTEST_OK;
-	return -1;
 }
 
 Suite *suite_create(const char *name)
@@ -133,8 +132,6 @@ int suite_add(Suite *suite, Test *test)
 int suite_run(const Suite *suite, struct suite_result *result,
 			  const struct unittest_opts *run_opts)
 {
-	if (!suite || !result)
-		return -1;
 	if (suite_result_init(result, suite->size) == -1)
 		return -1;
 
@@ -168,6 +165,7 @@ int suite_run(const Suite *suite, struct suite_result *result,
 	return rv;
 }
 
+/* Maps the result to its highest-severity string. */
 static const char *result_to_str(const struct suite_result *result)
 {
 	if (result->nsyserr > 0)
@@ -188,7 +186,8 @@ static const char *result_to_str(const struct suite_result *result)
 	}
 }
 
-void print_banner(const Suite *suite)
+/* Prints the result banner to stdout. */
+static void print_banner(const Suite *suite)
 {
 	const char *name = suite_get_name(suite);
 
@@ -213,6 +212,7 @@ void print_banner(const Suite *suite)
 	}
 }
 
+/* Prints the result summary to stdout. */
 static void print_summary(const struct suite_result *result)
 {
 	printf(DLINE);

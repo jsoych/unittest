@@ -9,7 +9,7 @@
 #define COLOUR_RESET "\x1b[0m"
 #define COLOUR_YELLOW "\033[1;33m"
 
-static const char *level_to_string(print_level_t level)
+static const char *level_to_string(int level)
 {
 	switch (level)
 	{
@@ -26,7 +26,7 @@ static const char *level_to_string(print_level_t level)
 	}
 }
 
-static const char *level_to_colour(print_level_t level)
+static const char *level_to_colour(int level)
 {
 	switch (level)
 	{
@@ -43,7 +43,7 @@ static const char *level_to_colour(print_level_t level)
 	}
 }
 
-static void vprint_common(const char *prefix, print_level_t level,
+static void vprint_common(const char *prefix, int level,
 						  const char *fmt, va_list args)
 {
 	const char *lvl = level_to_string(level);
@@ -60,7 +60,7 @@ static void vprint_common(const char *prefix, print_level_t level,
 	fprintf(stderr, "\n");
 }
 
-void print_msg(const char *func, print_level_t level, const char *fmt, ...)
+void print_msg(const char *func, int level, const char *fmt, ...)
 {
 	va_list args;
 	va_start(args, fmt);
@@ -69,7 +69,7 @@ void print_msg(const char *func, print_level_t level, const char *fmt, ...)
 }
 
 void print_msg_verbose(const char *file, int line, const char *func,
-					   print_level_t level, const char *fmt, ...)
+					   int level, const char *fmt, ...)
 {
 	char prefix[256];
 	snprintf(prefix, sizeof(prefix), "%s:%d: %s", file, line, func);
